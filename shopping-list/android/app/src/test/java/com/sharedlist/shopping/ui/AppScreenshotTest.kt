@@ -2,6 +2,7 @@ package com.sharedlist.shopping.ui
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.view.View
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -13,9 +14,17 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.core.app.ApplicationProvider
 import com.sharedlist.shopping.MainActivity
+import com.sharedlist.shopping.ShoppingApp
+import com.sharedlist.shopping.data.Settings
+import kotlinx.coroutines.runBlocking
 import com.sharedlist.shopping.data.AppJson
 import com.sharedlist.shopping.data.CatalogEntry
 import com.sharedlist.shopping.data.ListResponse
@@ -108,10 +117,17 @@ class AppScreenshotTest {
             "update_item" -> {
                 val i = items.indexOfFirst { it.id == str("p_id") }
                 if (i < 0) return """{"ok":false,"code":"not_found","error":"No item with that id"}"""
-                if (o["p_done"] != null) items[i] = items[i].copy(done = str("p_done") == "true")
+                var it = items[i]
+                if (o["p_done"] != null) it = it.copy(done = str("p_done") == "true")
+                if (o["p_quantity"] != null) it = it.copy(quantity = str("p_quantity"))
+                if (o["p_notes"] != null) it = it.copy(notes = str("p_notes"))
+                if (o["p_category"] != null) it = it.copy(category = str("p_category"))
+                if (o["p_item"] != null) it = it.copy(item = str("p_item"))
+                items[i] = it
                 """{"ok":true,"item":${AppJson.encodeToString(items[i])}}"""
             }
             "clear_done" -> { items.removeAll { it.done }; """{"ok":true}""" }
+            "delete_item" -> { items.removeAll { it.id == str("p_id") }; """{"ok":true}""" }
             else -> """{"ok":true}"""
         }
     }
@@ -145,6 +161,8 @@ class AppScreenshotTest {
     private fun shows(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
 
     @Before fun setUp() {
+        // The settings store is one per process, so a previous test's sign-in would still be there.
+        runBlocking { ApplicationProvider.getApplicationContext<ShoppingApp>().settingsStore.save(Settings()) }
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
@@ -200,9 +218,24 @@ class AppScreenshotTest {
         compose.waitForIdle()
         val dir = File("build/screenshots").apply { mkdirs() }
         scenario.onActivity { activity ->
-            val view = activity.window.decorView
-            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-            view.draw(Canvas(bitmap))
+            val root = activity.window.decorView
+            val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            // Bottom sheets and dialogs are separate windows: draw every window, in stacking order.
+            val windows = runCatching {
+                val global = Class.forName("android.view.WindowManagerGlobal")
+                val instance = global.getMethod("getInstance").invoke(null)
+                val views = global.getDeclaredField("mViews").apply { isAccessible = true }.get(instance)
+                @Suppress("UNCHECKED_CAST")
+                (views as List<View>).filter { it === root || it.isShown }
+            }.getOrDefault(listOf(root))
+            for (v in windows) {
+                val at = IntArray(2).also { v.getLocationOnScreen(it) }
+                canvas.save()
+                canvas.translate(at[0].toFloat(), at[1].toFloat())
+                v.draw(canvas)
+                canvas.restore()
+            }
             File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
     }
@@ -212,21 +245,26 @@ class AppScreenshotTest {
 
     private fun field(label: String) = compose.onNode(hasSetTextAction() and hasText(label))
 
+    private fun signIn(screenshot: String? = null) {
+        compose.waitUntil(5_000) { shows("Connect your list") }
+        field("Project URL").performTextInput(server.url("/").toString())
+        field("Publishable key").performTextInput("sb_publishable_test")
+        field("Email").performTextInput("matt@example.com")
+        field("Password").performTextInput("correct horse")
+        field("Your name").performTextInput("Matt")
+        screenshot?.let(::shot)
+        compose.onNodeWithText("Sign in").performClick()
+        waitFor("list loaded") { shows("Bananas") && shows("Tomatoes") }
+    }
+
+    private fun quantityOf(name: String) = synchronized(lock) { items.first { it.item == name }.quantity }
+
     @Test
     fun signInListSuggestionsLearningAndLiveUpdates() {
         scenario = ActivityScenario.launch(MainActivity::class.java)
         scenario.use {
             // First run: sign in.
-            compose.waitUntil(5_000) { shows("Connect your list") }
-            field("Project URL").performTextInput(server.url("/").toString())
-            field("Publishable key").performTextInput("sb_publishable_test")
-            field("Email").performTextInput("matt@example.com")
-            field("Password").performTextInput("correct horse")
-            field("Your name").performTextInput("Matt")
-            shot("1-sign-in")
-            compose.onNodeWithText("Sign in").performClick()
-
-            waitFor("list loaded") { shows("Bananas") && shows("Tomatoes") }
+            signIn(screenshot = "1-sign-in")
             assertTrue(signInBody.contains("\"email\":\"matt@example.com\""))
             shot("2-list")
 
@@ -258,13 +296,47 @@ class AppScreenshotTest {
             compose.waitForIdle()
             compose.onNodeWithTag("list").performScrollToNode(hasText("Clear"))
             compose.onNodeWithText("Clear").performClick() // clear ticked items
-            waitFor("cleared") { !serverHas { it.item == "Dragon fruit" } }
+            waitFor("cleared on screen") { !shows("Dragon fruit") && shows("Undo") }
+            // Deleted for real once the "Undo" snackbar has gone.
+            waitFor("cleared", advanceClock = true) { !serverHas { it.item == "Dragon fruit" } }
             compose.onNode(hasSetTextAction()).performTextInput("drag")
             waitFor("learned suggestion") { shows("Dragon fruit") }
             shot("4-learned-item")
             compose.onNodeWithText("Dragon fruit").performClick() // one tap re-adds it
             waitFor("re-added") { serverHas { it.item == "Dragon fruit" && !it.done } }
             assertEquals(1, synchronized(lock) { items.count { it.item == "Dragon fruit" } })
+
+            // Swipe to delete, then undo: nothing is sent.
+            compose.onNodeWithTag("list").performScrollToNode(hasText("Bananas"))
+            compose.onNodeWithText("Bananas").performTouchInput { swipeLeft() }
+            waitFor("swiped away") { !shows("Bananas") && shows("Undo") }
+            compose.onNodeWithText("Undo").performClick()
+            waitFor("back after undo") { onScreenAfterScrolling("Bananas") }
+            assertTrue(serverHas { it.item == "Bananas" })
+
+            // Swipe again and let the snackbar go: now it's deleted.
+            compose.onNodeWithText("Bananas").performTouchInput { swipeRight() }
+            waitFor("deleted", advanceClock = true) { !serverHas { it.item == "Bananas" } }
+
+            // Long-press to edit in a bottom sheet; the + button steps the quantity.
+            compose.onNodeWithTag("list").performScrollToNode(hasText("Milk"))
+            compose.onNodeWithText("Milk").performTouchInput { longClick() }
+            waitFor("edit sheet") { shows("Edit item") && shows("Save") }
+            compose.waitForIdle()
+            shot("5-edit-sheet")
+            compose.onNodeWithContentDescription("More").performClick()
+            compose.onNodeWithText("Save").performClick()
+            waitFor("quantity saved") { quantityOf("Milk") == "3" }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "+night")
+    fun darkTheme() {
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        scenario.use {
+            signIn()
+            shot("6-dark")
         }
     }
 }

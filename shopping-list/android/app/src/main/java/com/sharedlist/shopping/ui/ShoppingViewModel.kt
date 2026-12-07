@@ -36,6 +36,9 @@ data class UiState(
     val pendingCount: Int = 0,
     val lastSyncMillis: Long = 0L,
     val syncing: Boolean = false,
+    /** Couldn't reach Supabase: shown quietly, since it's expected in a shop with no signal. */
+    val offline: Boolean = false,
+    /** A problem the user may need to act on (signed out, database not set up, ...). */
     val error: String? = null,
     val message: String? = null,
     val signingIn: Boolean = false,
@@ -44,6 +47,7 @@ data class UiState(
 
 private data class Transient(
     val syncing: Boolean = false,
+    val offline: Boolean = false,
     val error: String? = null,
     val message: String? = null,
     val signingIn: Boolean = false,
@@ -68,6 +72,7 @@ class ShoppingViewModel(
             pendingCount = s.outbox.size,
             lastSyncMillis = s.lastSyncMillis,
             syncing = t.syncing,
+            offline = t.offline,
             error = t.error,
             message = t.message,
             signingIn = t.signingIn,
@@ -82,7 +87,8 @@ class ShoppingViewModel(
             transient.update {
                 it.copy(
                     syncing = false,
-                    error = result.error,
+                    offline = result.offline,
+                    error = result.error.takeUnless { result.offline },
                     message = result.rejected.takeIf { r -> r.isNotEmpty() }?.let { r ->
                         "Some changes were refused: ${r.joinToString()}"
                     } ?: it.message,
@@ -149,6 +155,15 @@ class ShoppingViewModel(
     fun delete(item: ShoppingItem) = enqueue(PendingOp.Delete(opId = repo.newId(), id = item.id))
 
     fun clearDone() = enqueue(PendingOp.ClearDone(opId = repo.newId()))
+
+    /** Deletes several items with one sync (used once an "Undo" snackbar has gone). */
+    fun deleteAll(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            ids.forEach { repo.enqueue(PendingOp.Delete(opId = repo.newId(), id = it)) }
+            refresh()
+        }
+    }
 
     fun forget(entry: CatalogEntry) {
         enqueue(PendingOp.Forget(opId = repo.newId(), item = entry.item))

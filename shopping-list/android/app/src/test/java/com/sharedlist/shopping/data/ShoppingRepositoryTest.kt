@@ -95,6 +95,7 @@ class ShoppingRepositoryTest {
         r.enqueue(PendingOp.Forget("op3", "Tea"))
         val offline = r.sync()
         assertNotNull(offline.error)
+        assertTrue("no connection counts as offline, not as a problem", offline.offline)
         assertEquals(3, r.state.value.outbox.size)
         assertEquals(listOf("Bread" to true), r.visibleItems().map { it.item to it.done })
         assertEquals(listOf("Bread"), r.visibleCatalog().map { it.item }) // learned locally already
@@ -161,6 +162,7 @@ class ShoppingRepositoryTest {
         val result = r.sync()
         assertEquals(listOf("No item with id gone"), result.rejected)
         assertTrue(result.error!!.contains("signing in again"))
+        assertTrue("a refusal is a real problem, not being offline", !result.offline)
         assertEquals(listOf("op2"), r.state.value.outbox.map { it.opId })
     }
 

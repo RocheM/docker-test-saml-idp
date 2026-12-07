@@ -15,7 +15,8 @@ import java.io.File
 import java.util.UUID
 
 /** Outcome of a sync, for the UI. */
-data class SyncResult(val error: String? = null, val rejected: List<String> = emptyList())
+/** [offline]: the phone couldn't reach Supabase at all (normal in a shop), as opposed to a real problem. */
+data class SyncResult(val error: String? = null, val rejected: List<String> = emptyList(), val offline: Boolean = false)
 
 /**
  * Single source of truth for the list on this phone.
@@ -95,7 +96,7 @@ class ShoppingRepository(
                 rejected += e.message.orEmpty()
                 mutate { s -> s.copy(outbox = s.outbox.filterNot { it.opId == op.opId }) }
             } catch (e: ApiException.Retryable) {
-                return SyncResult(error = e.message, rejected = rejected)
+                return SyncResult(error = e.message, rejected = rejected, offline = e.offline)
             }
         }
 
@@ -104,7 +105,7 @@ class ShoppingRepository(
             mutate { it.copy(serverItems = list.items, catalog = list.catalog, lastSyncMillis = clock()) }
             SyncResult(rejected = rejected)
         } catch (e: ApiException) {
-            SyncResult(error = e.message, rejected = rejected)
+            SyncResult(error = e.message, rejected = rejected, offline = (e as? ApiException.Retryable)?.offline == true)
         }
     }
 

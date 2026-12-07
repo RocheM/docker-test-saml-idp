@@ -5,9 +5,10 @@ lives in a free **Supabase** (Postgres) database you own, and changes show up on
 phone the moment they're made.
 
 <p>
-  <img src="docs/2-list.png" width="260" alt="The list, grouped by aisle">
-  <img src="docs/3-suggestions.png" width="260" alt="Autocomplete from purchase history">
-  <img src="docs/1-sign-in.png" width="260" alt="First-run sign-in">
+  <img src="docs/2-list.png" width="200" alt="The list, grouped by aisle">
+  <img src="docs/3-suggestions.png" width="200" alt="Autocomplete from purchase history">
+  <img src="docs/5-edit-sheet.png" width="200" alt="Editing an item in a bottom sheet">
+  <img src="docs/6-dark.png" width="200" alt="Dark theme">
 </p>
 
 ## How it works
@@ -44,21 +45,30 @@ phone the moment they're made.
 
 ### App features
 
-- The list is grouped by category or aisle, and ticked items move to an *In the basket* section.
-- Type `2 milk`, `milk x2` or `500g flour` and the quantity is parsed out.
+- The list is grouped by category or aisle, with quantities lined up on the right. Rows show
+  notes, and who added an item only when it wasn't you.
+- **Tap** an item to tick it off; it moves into a collapsible *In the basket* section.
+  **Long-press** to edit it in a bottom sheet (with − / + for quantities), **swipe** either way
+  to delete it. Deleting and clearing the basket can be undone from the snackbar.
+- Type `2 milk`, `milk x2` or `500g flour` and the quantity is parsed out. The keyboard stays up
+  so you can add several things in a row, and the item you just added scrolls into view and
+  briefly lights up (also when it merged into something already on the list).
 - It **works offline:** changes are queued on the phone, shown immediately, and sent when the
   signal comes back (useful in the back of a supermarket). Retries are safe because every change
   carries an id and the database ignores repeats.
 - Adding something that's already on the list updates the existing item rather than creating a
   duplicate. This matters when two people and an agent all add "milk".
+- Being offline is normal in a shop: the header quietly says *Offline* and how many changes are
+  waiting, rather than showing an error.
+- **Share list** (⋮ menu) sends the list as plain text to any app.
 - **Share a recipe into the app:** share text from any app (a recipe, a message) to *Shopping*
   and it offers to add one item per line.
 - **One-tap partner setup:** *Settings → Share setup with your partner* sends a
   `shoppinglist://setup?...` link that fills in the project details. They then sign in with
   their own email and password. The link never contains a password.
-- Long-press a suggestion to stop it being suggested. Long-press or tap ✎ on an item to edit or
-  delete it.
-- Material 3, with dynamic colour on Android 12+.
+- Long-press a suggestion to stop it being suggested.
+- Material 3 with a collapsing title, dynamic colour on Android 12+, dark theme, haptic feedback
+  when ticking, and TalkBack actions for edit and delete.
 
 ## Setup (about 15 minutes)
 

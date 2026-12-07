@@ -24,7 +24,7 @@ import java.util.concurrent.TimeUnit
 /** Why a request failed, which decides whether a queued change is retried or dropped. */
 sealed class ApiException(message: String) : Exception(message) {
     /** Network trouble, server hiccup, signed out, not set up: keep the change and retry later. */
-    class Retryable(message: String) : ApiException(message)
+    class Retryable(message: String, val offline: Boolean = false) : ApiException(message)
 
     /** The server understood and refused this particular change: retrying won't help. */
     class Rejected(message: String) : ApiException(message)
@@ -79,7 +79,7 @@ class SupabaseAuth(private val http: OkHttpClient) {
             val (code, text) = try {
                 http.newCall(request).execute().use { it.code to it.body?.string().orEmpty() }
             } catch (e: IOException) {
-                throw ApiException.Retryable("Offline or Supabase unreachable (${e.message ?: e.javaClass.simpleName})")
+                throw ApiException.Retryable("Offline or Supabase unreachable (${e.message ?: e.javaClass.simpleName})", offline = true)
             }
             when {
                 code in 200..299 -> try {
@@ -201,7 +201,7 @@ class SupabaseBackend(
             try {
                 http.newCall(request).execute().use { it.code to it.body?.string().orEmpty() }
             } catch (e: IOException) {
-                throw ApiException.Retryable("Offline or Supabase unreachable (${e.message ?: e.javaClass.simpleName})")
+                throw ApiException.Retryable("Offline or Supabase unreachable (${e.message ?: e.javaClass.simpleName})", offline = true)
             }
         }
 
