@@ -67,6 +67,8 @@ class ShoppingRepositoryTest {
         assertNotNull(offline.error)
         assertEquals(2, r.state.value.outbox.size)
         assertEquals(listOf("Bread" to true), r.visibleItems().map { it.item to it.done })
+        // Learned locally while offline, so it already autocompletes.
+        assertEquals(listOf("Bread"), r.visibleCatalog().map { it.item })
 
         // A fresh repository (app restart) reloads the outbox from disk.
         val restarted = repo()
@@ -134,5 +136,17 @@ class ShoppingRepositoryTest {
         assertNull(r.sync().error)
         assertEquals("POST", server.takeRequest().method)
         assertEquals("GET", server.takeRequest().method)
+    }
+
+    @Test
+    fun `a confirmed change stays visible before the list is re-fetched`() = runTest {
+        val r = repo()
+        r.enqueue(PendingOp.Add("op1", "c1", "dragon fruit"))
+        server.enqueue(json("""{"ok":true,"item":{"id":"c1","item":"Dragon fruit"}}"""))
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START)) // list fetch fails
+        r.sync()
+        assertTrue(r.state.value.outbox.isEmpty())
+        assertEquals(listOf("Dragon fruit"), r.visibleItems().map { it.item })
+        assertEquals(listOf("Dragon fruit"), r.visibleCatalog().map { it.item })
     }
 }

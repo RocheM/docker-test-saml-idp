@@ -105,8 +105,52 @@ class ListLogicTest {
 
     @Test
     fun `forget removes from local catalog`() {
-        val result = catalog.applyOps(listOf(PendingOp.Forget("1", "milk")))
+        val result = applyPending(emptyList(), catalog, listOf(PendingOp.Forget("1", "milk"))).second
         assertTrue(result.none { it.item == "Milk" })
+    }
+
+    @Test
+    fun `a new item autocompletes immediately and after it is ticked off and cleared`() {
+        val ops = listOf(
+            PendingOp.Add("1", "d1", "  dragon   fruit ", quantity = "2", category = "Fruit & Veg"),
+            PendingOp.Update("2", "d1", done = true),
+        )
+        val (items, learned) = applyPending(emptyList(), catalog, ops)
+        assertEquals("Dragon fruit", items.single().item)
+        val entry = learned.single { it.item == "Dragon fruit" }
+        assertEquals(listOf("Fruit & Veg", "2"), listOf(entry.category, entry.defaultQuantity))
+        assertEquals(1, entry.timesAdded)
+        // Ticked: suggested again when typing.
+        assertEquals("Dragon fruit", suggest("drag", learned, items).single().item)
+        // Cleared: still in the catalog.
+        val (afterClear, catalogAfterClear) = applyPending(items, learned, listOf(PendingOp.ClearDone("3")))
+        assertTrue(afterClear.isEmpty())
+        assertEquals("Dragon fruit", suggest("drag", catalogAfterClear, afterClear).single().item)
+        // And it shows up among the usuals (times_added > 0).
+        assertTrue(suggest("", catalogAfterClear, afterClear, limit = 10).any { it.item == "Dragon fruit" })
+    }
+
+    @Test
+    fun `re-adding a known item bumps its count, merging into an open one does not`() {
+        val once = applyPending(emptyList(), catalog, listOf(PendingOp.Add("1", "a", "bread"))).second
+        assertEquals(6, once.single { it.item == "Bread" }.timesAdded)
+        val open = listOf(ShoppingItem(id = "x", item = "Bread"))
+        val merged = applyPending(open, catalog, listOf(PendingOp.Add("1", "a", "bread", quantity = "2"))).second
+        assertEquals(5, merged.single { it.item == "Bread" }.timesAdded)
+    }
+
+    @Test
+    fun `renaming an item learns the new name`() {
+        val start = listOf(ShoppingItem(id = "a", item = "Milk", category = "Dairy & Eggs"))
+        val (items, learned) = applyPending(start, catalog, listOf(PendingOp.Update("1", "a", item = "oat milk")))
+        assertEquals("Oat milk", items.single().item)
+        assertEquals("Dairy & Eggs", learned.single { it.item == "Oat milk" }.category)
+        // Renaming to a known item adopts its spelling; a case-only change isn't a rename.
+        val (items2, learned2) = applyPending(start, catalog, listOf(PendingOp.Update("1", "a", item = "almond MILK")))
+        assertEquals("Almond milk", items2.single().item)
+        assertEquals(2, learned2.single { it.item == "Almond milk" }.timesAdded)
+        val (_, learned3) = applyPending(start, catalog, listOf(PendingOp.Update("1", "a", item = "MILK")))
+        assertEquals(catalog, learned3)
     }
 
     @Test

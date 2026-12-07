@@ -1,6 +1,6 @@
 package com.sharedlist.shopping.data
 
-import com.sharedlist.shopping.domain.applyOps
+import com.sharedlist.shopping.domain.applyPending
 import com.sharedlist.shopping.domain.remapId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -59,9 +59,12 @@ class ShoppingRepository(
     fun newId(): String = UUID.randomUUID().toString()
 
     /** The list as the user should see it right now. */
-    fun visibleItems(s: LocalState = _state.value): List<ShoppingItem> = s.serverItems.applyOps(s.outbox, s.catalog)
+    fun visibleItems(s: LocalState = _state.value): List<ShoppingItem> =
+        applyPending(s.serverItems, s.catalog, s.outbox).first
 
-    fun visibleCatalog(s: LocalState = _state.value): List<CatalogEntry> = s.catalog.applyOps(s.outbox)
+    /** The catalog including items learned from changes not yet synced, so they autocomplete at once. */
+    fun visibleCatalog(s: LocalState = _state.value): List<CatalogEntry> =
+        applyPending(s.serverItems, s.catalog, s.outbox).second
 
     /** Sends queued changes in order, then fetches the latest list. Safe to call concurrently. */
     suspend fun sync(): SyncResult = syncLock.withLock {
@@ -77,7 +80,19 @@ class ShoppingRepository(
                 mutate { s ->
                     var outbox = s.outbox.filterNot { it.opId == op.opId }
                     if (op is PendingOp.Add && serverId != null) outbox = outbox.remapId(op.id, serverId)
-                    s.copy(outbox = outbox)
+                    // Fold the confirmed change into our copy of the sheet straight away, so nothing
+                    // flickers out of view between now and the next list fetch.
+                    var (items, catalog) = applyPending(s.serverItems, s.catalog, listOf(op))
+                    val confirmed = res.item?.takeIf { it.id.isNotBlank() }
+                    if (confirmed != null) {
+                        val localId = when (op) {
+                            is PendingOp.Add -> op.id
+                            is PendingOp.Update -> op.id
+                            else -> null
+                        }
+                        items = items.filterNot { it.id == localId || it.id == confirmed.id } + confirmed
+                    }
+                    s.copy(outbox = outbox, serverItems = items, catalog = catalog)
                 }
             } catch (e: ApiException.Rejected) {
                 // A change the server refuses (e.g. the item was deleted on another phone) — drop it.

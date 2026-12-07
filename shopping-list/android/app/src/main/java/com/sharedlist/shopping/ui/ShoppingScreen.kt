@@ -60,6 +60,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -166,7 +167,7 @@ fun ShoppingScreen(state: UiState, vm: ShoppingViewModel, onOpenSettings: () -> 
             onRefresh = { userRefreshing = true; vm.refresh() },
             modifier = Modifier.padding(padding).fillMaxSize(),
         ) {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+            LazyColumn(Modifier.fillMaxSize().testTag("list"), contentPadding = PaddingValues(bottom = 16.dp)) {
                 state.error?.let { err ->
                     item(key = "error") { ErrorBanner(err, onDismiss = vm::dismissError, onSettings = onOpenSettings) }
                 }

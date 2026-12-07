@@ -288,3 +288,35 @@ test('importSeed merges into an existing catalog without losing learned data', (
   // And the app keeps working on top of it.
   assert.equal(post({ action: 'add', item: 'skyr' }).item.category, 'Dairy & Eggs');
 });
+
+test('anything added keeps autocompleting after it is ticked off and cleared', () => {
+  const { post, get } = load();
+  const added = post({ action: 'add', item: '  dragon   fruit ', quantity: '2', by: 'Matt' }).item;
+  assert.equal(added.item, 'Dragon fruit'); // tidied
+  post({ action: 'setDone', id: added.id, done: true });
+  let sug = get({ action: 'suggest', q: 'drag' }).suggestions;
+  assert.deepEqual(sug.map(s => [s.item, s.default_quantity, s.times_added]), [['Dragon fruit', '2', 1]]);
+  post({ action: 'clearDone' });
+  assert.deepEqual(get({}).items, []);
+  sug = get({ action: 'suggest', q: 'drag' }).suggestions;
+  assert.equal(sug[0].item, 'Dragon fruit');
+  // Adding it again uses the learned spelling and bumps the count.
+  assert.equal(post({ action: 'add', item: 'DRAGON FRUIT' }).item.item, 'Dragon fruit');
+  assert.equal(get({}).catalog.find(c => c.item === 'Dragon fruit').times_added, 2);
+});
+
+test('renaming an item teaches the catalog the new name', () => {
+  const { post, get } = load();
+  const it = post({ action: 'add', item: 'milk' }).item;
+  const renamed = post({ action: 'update', id: it.id, item: 'oat milk', category: 'Dairy & Eggs' }).item;
+  assert.equal(renamed.item, 'Oat milk');
+  const oat = get({}).catalog.find(c => c.item === 'Oat milk');
+  assert.equal(oat.category, 'Dairy & Eggs');
+  assert.equal(oat.times_added, 1);
+  // Renaming to a known item adopts its spelling and category.
+  const r2 = post({ action: 'update', id: it.id, item: 'low-fat MILK' }).item;
+  assert.equal(r2.item, 'Low-fat milk');
+  // Changing only the case is not a rename.
+  post({ action: 'update', id: it.id, item: 'Low-Fat Milk' });
+  assert.equal(get({}).catalog.filter(c => c.item.toLowerCase() === 'low-fat milk').length, 1);
+});

@@ -27,6 +27,9 @@ lives in a **Google Sheet** you own.
   - suggest items as you type ("mil" → *Milk*, *Mild cheddar*, *Almond milk*);
   - show your **usuals** (most-bought items not already on the list) as one-tap chips;
   - fill in the category and spelling for known items, so "milk" goes under *Dairy & Eggs*.
+  - **remember anything new you add**, immediately and even offline. It keeps autocompleting
+    after you tick it off or clear it, and renaming an item teaches the new name too. Names are
+    tidied as they're learned ("  dragon   fruit" becomes "Dragon fruit").
   The catalog starts with the household's own ~100 regular items (`SEED_CATALOG` in
   `Code.gs`), each with its usual quantity and a starting count based on how often it's
   bought, so staples like eggs and bread are the usuals from day one.

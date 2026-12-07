@@ -484,6 +484,8 @@ Ctx_.prototype.normalize = function () {
     var name = str_(v[c.item]);
     if (!name || str_(v[c.id])) return;
     v[c.id] = newId_();
+    var known = self.findCatalog_(name);
+    v[c.item] = name = known ? str_(known.values[self.catData_().cols.item]) : tidyName_(name);
     if (!v[c.added_at]) v[c.added_at] = self.now;
     if (!str_(v[c.added_by])) v[c.added_by] = 'sheet';
     v[c.done] = bool_(v[c.done]);
@@ -584,8 +586,8 @@ Ctx_.prototype.add = function (p) {
   var learned = this.findCatalog_(name);
   var cc = this.catData_().cols;
   if (!category && learned) category = str_(learned.values[cc.category]);
-  // Use the catalog's spelling for known items (e.g. "milk" -> "Milk").
-  if (learned) name = str_(learned.values[cc.item]) || name;
+  // Use the catalog's spelling for known items (e.g. "milk" -> "Milk"); tidy up new ones.
+  name = learned ? (str_(learned.values[cc.item]) || name) : tidyName_(name);
 
   var d = this.listData_(), c = d.cols;
   var v = blankRow_(d);
@@ -611,16 +613,26 @@ Ctx_.prototype.update = function (p) {
   var d = this.listData_(), c = d.cols;
   var row = d.rows.filter(function (r) { return r.rowNum === it._row; })[0];
   var v = row.values;
+  var oldName = str_(v[c.item]);
   ['item', 'quantity', 'category', 'notes'].forEach(function (f) {
     if (p[f] !== undefined && p[f] !== null) v[c[f]] = String(p[f]).trim();
   });
+  // A rename (e.g. "milk" -> "oat milk") teaches the catalog the new name so it autocompletes too.
+  var renamed = p.item !== undefined && p.item !== null && String(p.item).trim() &&
+    norm_(p.item) !== norm_(oldName);
+  if (renamed) {
+    var known = this.findCatalog_(String(p.item));
+    v[c.item] = known ? str_(known.values[this.catData_().cols.item]) : tidyName_(p.item);
+    if (!str_(v[c.category]) && known) v[c.category] = str_(known.values[this.catData_().cols.category]);
+  }
   if (p.done !== undefined && p.done !== null) {
     var done = bool_(p.done);
     if (done !== bool_(v[c.done])) v[c.done_at] = done ? this.now : '';
     v[c.done] = done;
   }
   this.list.getRange(row.rowNum, 1, 1, v.length).setValues([v]);
-  if (p.category) this.learnCategory_(str_(v[c.item]), String(p.category).trim());
+  if (renamed) this.learn_(str_(v[c.item]), str_(v[c.category]), str_(v[c.quantity]));
+  else if (p.category) this.learnCategory_(str_(v[c.item]), String(p.category).trim());
   this.invalidate_();
   return stripRow_(this.findRowById_(String(p.id)));
 };
@@ -703,6 +715,12 @@ function bool_(v) {
   if (v === true || v === false) return v;
   var s = String(v === null || v === undefined ? '' : v).trim().toLowerCase();
   return s === 'true' || s === 'yes' || s === 'y' || s === 'x' || s === '1' || s === 'done' || s === '✓';
+}
+
+/** "  dragon   fruit" -> "Dragon fruit": trims, collapses spaces, capitalises the first letter. */
+function tidyName_(s) {
+  var t = String(s || '').trim().replace(/\s+/g, ' ');
+  return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
 function norm_(s) {

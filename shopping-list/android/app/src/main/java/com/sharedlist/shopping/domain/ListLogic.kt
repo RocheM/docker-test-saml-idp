@@ -7,6 +7,13 @@ import com.sharedlist.shopping.data.ShoppingItem
 /** Same rule as the server: case- and whitespace-insensitive. */
 fun normalizeName(name: String): String = name.trim().lowercase().replace(Regex("\\s+"), " ")
 
+/** Same rule as the server: "  dragon   fruit" -> "Dragon fruit". */
+fun tidyName(name: String): String =
+    name.trim().replace(Regex("\\s+"), " ").replaceFirstChar { it.uppercaseChar() }
+
+private fun List<CatalogEntry>.find(name: String): CatalogEntry? =
+    firstOrNull { normalizeName(it.item) == normalizeName(name) }
+
 /**
  * Applies a not-yet-sent change to the list, mirroring what the server will do, so the screen
  * updates instantly and still looks right while offline.
@@ -28,10 +35,10 @@ fun List<ShoppingItem>.applyOp(op: PendingOp, catalog: List<CatalogEntry> = empt
                 )
             }
             else -> {
-                val known = catalog.firstOrNull { normalizeName(it.item) == normalizeName(op.item) }
+                val known = catalog.find(op.item)
                 this + ShoppingItem(
                     id = op.id,
-                    item = known?.item ?: op.item.trim(),
+                    item = known?.item ?: tidyName(op.item),
                     quantity = op.quantity,
                     category = op.category.ifBlank { known?.category.orEmpty() },
                     notes = op.notes,
@@ -41,10 +48,16 @@ fun List<ShoppingItem>.applyOp(op: PendingOp, catalog: List<CatalogEntry> = empt
         }
     }
     is PendingOp.Update -> map {
-        if (it.id != op.id) it else it.copy(
-            item = op.item ?: it.item,
+        if (it.id != op.id) return@map it
+        val renamed = isRename(op, it)
+        val known = if (renamed) catalog.find(op.item!!) else null
+        it.copy(
+            item = when {
+                renamed -> known?.item ?: tidyName(op.item!!)
+                else -> op.item?.trim()?.ifBlank { null } ?: it.item
+            },
             quantity = op.quantity ?: it.quantity,
-            category = op.category ?: it.category,
+            category = op.category ?: it.category.ifBlank { known?.category.orEmpty() },
             notes = op.notes ?: it.notes,
             done = op.done ?: it.done,
         )
@@ -54,8 +67,56 @@ fun List<ShoppingItem>.applyOp(op: PendingOp, catalog: List<CatalogEntry> = empt
     is PendingOp.Forget -> this
 }
 
+private fun isRename(op: PendingOp.Update, current: ShoppingItem): Boolean =
+    !op.item.isNullOrBlank() && normalizeName(op.item) != normalizeName(current.item)
+
+/**
+ * The list and the catalog as they will be once the queued changes reach the sheet. Anything
+ * added (or renamed to) is learned into the catalog right away, so it autocompletes immediately,
+ * offline too, and keeps doing so after it's ticked off or cleared.
+ */
+fun applyPending(
+    items: List<ShoppingItem>,
+    catalog: List<CatalogEntry>,
+    ops: List<PendingOp>,
+): Pair<List<ShoppingItem>, List<CatalogEntry>> =
+    ops.fold(items to catalog) { (i, c), op -> i.applyOp(op, c) to c.learnFrom(op, i) }
+
 fun List<ShoppingItem>.applyOps(ops: List<PendingOp>, catalog: List<CatalogEntry> = emptyList()): List<ShoppingItem> =
-    ops.fold(this) { acc, op -> acc.applyOp(op, catalog) }
+    applyPending(this, catalog, ops).first
+
+/** Mirrors the server's catalog learning for one queued change (`itemsBefore` = list before it). */
+fun List<CatalogEntry>.learnFrom(op: PendingOp, itemsBefore: List<ShoppingItem>): List<CatalogEntry> = when (op) {
+    is PendingOp.Add -> {
+        val alreadyListed = itemsBefore.any { it.id == op.id } ||
+            itemsBefore.any { !it.done && normalizeName(it.item) == normalizeName(op.item) }
+        // Like the server: an add that just updates an item already on the list isn't counted again.
+        if (alreadyListed || op.item.isBlank()) this else learn(op.item, op.category, op.quantity)
+    }
+    is PendingOp.Update -> {
+        val current = itemsBefore.firstOrNull { it.id == op.id }
+        if (current == null || !isRename(op, current)) this
+        else learn(op.item!!, op.category ?: current.category, op.quantity ?: current.quantity)
+    }
+    is PendingOp.Forget -> filterNot { normalizeName(it.item) == normalizeName(op.item) }
+    else -> this
+}
+
+private fun List<CatalogEntry>.learn(name: String, category: String, quantity: String): List<CatalogEntry> {
+    val existing = find(name) ?: return this + CatalogEntry(
+        item = tidyName(name),
+        category = category.trim(),
+        defaultQuantity = quantity.trim(),
+        timesAdded = 1,
+    )
+    return map {
+        if (it !== existing) it else it.copy(
+            timesAdded = it.timesAdded + 1,
+            category = category.trim().ifBlank { it.category },
+            defaultQuantity = quantity.trim().ifBlank { it.defaultQuantity },
+        )
+    }
+}
 
 /** After the server merges an add into an existing item, later queued ops must point at that item. */
 fun List<PendingOp>.remapId(from: String, to: String): List<PendingOp> = if (from == to) this else map { op ->
@@ -64,11 +125,6 @@ fun List<PendingOp>.remapId(from: String, to: String): List<PendingOp> = if (fro
         is PendingOp.Delete -> if (op.id == from) op.copy(id = to) else op
         else -> op
     }
-}
-
-/** Mirrors local catalog changes (forget) so suggestions update without waiting for a sync. */
-fun List<CatalogEntry>.applyOps(ops: List<PendingOp>): List<CatalogEntry> = ops.fold(this) { acc, op ->
-    if (op is PendingOp.Forget) acc.filterNot { normalizeName(it.item) == normalizeName(op.item) } else acc
 }
 
 /**
