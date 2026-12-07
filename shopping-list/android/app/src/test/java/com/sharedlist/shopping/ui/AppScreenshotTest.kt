@@ -3,6 +3,7 @@ package com.sharedlist.shopping.ui
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -314,9 +315,25 @@ class AppScreenshotTest {
             waitFor("back after undo") { onScreenAfterScrolling("Bananas") }
             assertTrue(serverHas { it.item == "Bananas" })
 
-            // Swipe again and let the snackbar go: now it's deleted.
-            compose.onNodeWithText("Bananas").performTouchInput { swipeRight() }
+            // Swipe left again and let the snackbar go: now it's deleted.
+            compose.onNodeWithText("Bananas").performTouchInput { swipeLeft() }
             waitFor("deleted", advanceClock = true) { !serverHas { it.item == "Bananas" } }
+
+            // Swipe right ticks an item off (and the row stays, now in the basket); again puts it back.
+            compose.onNodeWithTag("list").performScrollToNode(hasText("Spinach"))
+            compose.onNodeWithText("Spinach").performTouchInput {
+                down(centerLeft)
+                moveBy(Offset(width * 0.45f, 0f))
+            }
+            shot("7-swipe-to-tick")
+            compose.onNodeWithText("Spinach").performTouchInput { up() }
+            waitFor("ticked by swipe") { serverHas { it.item == "Spinach" && it.done } }
+            assertTrue(serverHas { it.item == "Spinach" })
+            waitFor("in the basket") { onScreenAfterScrolling("Spinach") }
+            compose.onNodeWithText("Spinach").performTouchInput { swipeRight() }
+            waitFor("put back by swipe") { serverHas { it.item == "Spinach" && !it.done } }
+            // Spinach's id is "4": swiping right must never delete.
+            assertTrue(synchronized(lock) { calls.none { it.startsWith("delete_item") && it.contains("\"p_id\":\"4\"") } })
 
             // Long-press to edit in a bottom sheet; the + button steps the quantity.
             compose.onNodeWithTag("list").performScrollToNode(hasText("Milk"))

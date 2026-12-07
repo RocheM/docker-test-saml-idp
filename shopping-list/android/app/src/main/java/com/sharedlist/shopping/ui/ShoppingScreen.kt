@@ -35,6 +35,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -88,6 +89,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -406,7 +408,8 @@ private fun statusLine(state: UiState, toBuy: Int): Pair<String, Boolean> {
                 state.lastSyncMillis, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS,
             )
         state.offline -> "Offline"
-        state.pendingCount > 0 && !state.syncing -> waiting.replaceFirstChar { it.uppercase() }
+        // Changes normally go out within a second; only mention them once sending has failed.
+        state.pendingCount > 0 && state.error != null -> waiting.replaceFirstChar { it.uppercase() }
         else -> null
     }
     return listOfNotNull(count, sync).joinToString(" · ") to (sync != null)
@@ -584,7 +587,16 @@ private fun ItemRow(
     val threshold = SwipeToDismissBoxDefaults.positionalThreshold
     val swipe = remember { SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, density, positionalThreshold = threshold) }
     LaunchedEffect(swipe.currentValue) {
-        if (swipe.currentValue != SwipeToDismissBoxValue.Settled) onDelete()
+        when (swipe.currentValue) {
+            // Swipe left deletes (with Undo); the row leaves the list.
+            SwipeToDismissBoxValue.EndToStart -> onDelete()
+            // Swipe right ticks it off (or puts it back), then the row slides back into place.
+            SwipeToDismissBoxValue.StartToEnd -> {
+                onToggle()
+                swipe.reset()
+            }
+            SwipeToDismissBoxValue.Settled -> Unit
+        }
     }
 
     // Your own name is noise on your own items; show who added it only when it was someone else.
@@ -601,17 +613,33 @@ private fun ItemRow(
         state = swipe,
         modifier = modifier,
         backgroundContent = {
-            val toStart = swipe.dismissDirection == SwipeToDismissBoxValue.EndToStart
+            val deleting = swipe.dismissDirection == SwipeToDismissBoxValue.EndToStart
+            val (container, content) = when {
+                deleting -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+                swipe.dismissDirection == SwipeToDismissBoxValue.StartToEnd -> tickColors()
+                else -> Color.Transparent to Color.Transparent
+            }
             Box(
                 Modifier
                     .fillMaxSize()
                     .padding(vertical = 2.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.errorContainer)
+                    .background(container)
                     .padding(horizontal = 24.dp),
-                contentAlignment = if (toStart) Alignment.CenterEnd else Alignment.CenterStart,
+                contentAlignment = if (deleting) Alignment.CenterEnd else Alignment.CenterStart,
             ) {
-                Icon(Icons.Outlined.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
+                when {
+                    deleting -> Icon(Icons.Outlined.Delete, contentDescription = null, tint = content)
+                    swipe.dismissDirection == SwipeToDismissBoxValue.StartToEnd -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(if (item.done) Icons.Filled.Add else Icons.Filled.Check, contentDescription = null, tint = content)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (item.done) "Put back" else "Got it",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = content,
+                        )
+                    }
+                }
             }
         },
     ) {
@@ -658,6 +686,15 @@ private fun ItemRow(
         )
     }
 }
+
+/** Green for "got it", readable in light and dark themes whatever the dynamic colours are. */
+@Composable
+private fun tickColors(): Pair<Color, Color> =
+    if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) {
+        Color(0xFF1E4620) to Color(0xFFA5D6A7)
+    } else {
+        Color(0xFFC8E6C9) to Color(0xFF1B5E20)
+    }
 
 @Composable
 private fun SectionHeader(title: String, count: Int) {
