@@ -1,0 +1,7 @@
+{
+  "name": "shopping-list-schema-tests",
+  "private": true,
+  "description": "Runs schema.sql against a local PostgreSQL set up like Supabase, then tests it.",
+  "scripts": { "test": "node --test" },
+  "devDependencies": { "pg": "^8.13.1" }
+}

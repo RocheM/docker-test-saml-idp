@@ -79,16 +79,19 @@ import com.sharedlist.shopping.domain.normalizeName
 import com.sharedlist.shopping.domain.parseQuickEntry
 import com.sharedlist.shopping.domain.suggest
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
-private const val POLL_INTERVAL_MS = 20_000L
+private const val POLL_INTERVAL_MS = 60_000L
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun ShoppingScreen(state: UiState, vm: ShoppingViewModel, onOpenSettings: () -> Unit) {
-    // Keep the list fresh while the app is on screen, so changes from your partner or an agent show up.
+    // Keep the list fresh while the app is on screen, so changes from your partner or an agent show up at once.
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            // Live updates from Supabase Realtime; the slow poll below is only a safety net.
+            launch { vm.followLiveChanges() }
             while (true) {
                 vm.refresh()
                 delay(POLL_INTERVAL_MS)

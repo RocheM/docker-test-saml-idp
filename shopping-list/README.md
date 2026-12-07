@@ -1,40 +1,46 @@
 # Shared Shopping List
 
 A native Android app for a shopping list shared by two people and their AI assistants. The list
-lives in a **Google Sheet** you own.
+lives in a free **Supabase** (Postgres) database you own, and changes show up on the other
+phone the moment they're made.
 
 <p>
   <img src="docs/2-list.png" width="260" alt="The list, grouped by aisle">
   <img src="docs/3-suggestions.png" width="260" alt="Autocomplete from purchase history">
-  <img src="docs/1-setup.png" width="260" alt="First-run setup">
+  <img src="docs/1-sign-in.png" width="260" alt="First-run sign-in">
 </p>
 
 ## How it works
 
 ```
- Android app (you) ──┐
- Android app (partner)┼──HTTPS + token──▶ Apps Script web app ──▶ Google Sheet
- AI agent (HTTP)  ────┘                   (bound to the sheet)     ├─ List      (the list)
- AI agent (Sheets connector) ─────────────────────────────────────▶└─ Catalog   (prefill data)
+ Android app (you) ───────┐  signed in (email + password)
+ Android app (partner) ───┼──── HTTPS: /rest/v1/rpc/* ──────▶ Supabase project
+                          └──── WebSocket: Realtime ◀──────   ├─ items     (the list)
+ AI agent (HTTP) ──────────── /rest/v1/rpc/agent_api ───────▶ ├─ catalog   (prefill data)
+ AI agent (Supabase connector / SQL) ───────────────────────▶ └─ triggers  (all the list logic)
 ```
 
-- **The Google Sheet is the database.** You can open it in a browser and edit it by hand.
-- **A small Apps Script** ([`apps-script/Code.gs`](apps-script/Code.gs)) turns the sheet into a JSON
-  API. Because the script runs as you, neither the app nor your partner needs a Google sign-in or
-  a Google Cloud project. A shared token protects the API.
-- **Prefill:** every item ever added is learned into the `Catalog` tab with its category, usual
+- **Supabase is the database.** You can browse and edit the list in its Table Editor.
+- **All the list logic lives in the database** ([`supabase/schema.sql`](supabase/schema.sql)), in
+  triggers, so it behaves the same however a change arrives. That includes the app, an agent's
+  HTTP call, an agent running SQL, or you typing into the Table Editor.
+- **Access:** you and your partner each have a Supabase account (sign-ups are switched off, so
+  nobody else can join). Row-level security means anonymous requests can't see anything. Each
+  agent gets its own revocable token for the agent API.
+- **Live updates:** the app subscribes to Supabase Realtime, so an item your partner or an agent
+  adds appears within a second. A slow background poll is only a safety net.
+- **Prefill:** every item ever added is learned into the `catalog` table with its category, usual
   quantity and how often you buy it. The app uses that to:
   - suggest items as you type ("mil" → *Milk*, *Mild cheddar*, *Almond milk*);
   - show your **usuals** (most-bought items not already on the list) as one-tap chips;
-  - fill in the category and spelling for known items, so "milk" goes under *Dairy & Eggs*.
+  - fill in the category and spelling for known items, so "milk" goes under *Dairy & Eggs*;
   - **remember anything new you add**, immediately and even offline. It keeps autocompleting
     after you tick it off or clear it, and renaming an item teaches the new name too. Names are
     tidied as they're learned ("  dragon   fruit" becomes "Dragon fruit").
-  The catalog starts with the household's own ~100 regular items (`SEED_CATALOG` in
-  `Code.gs`), each with its usual quantity and a starting count based on how often it's
-  bought, so staples like eggs and bread are the usuals from day one.
-- **AI agents** can add items through the HTTP API or by appending rows directly in the sheet.
-  The script tidies those rows up on the next sync. See [`AGENTS.md`](AGENTS.md).
+
+  The catalog starts with the household's own ~100 regular items
+  ([`supabase/seed.sql`](supabase/seed.sql)), each with its usual quantity and a starting count
+  based on how often it's bought, so staples like eggs and bread are the usuals from day one.
 
 ### App features
 
@@ -42,52 +48,54 @@ lives in a **Google Sheet** you own.
 - Type `2 milk`, `milk x2` or `500g flour` and the quantity is parsed out.
 - It **works offline:** changes are queued on the phone, shown immediately, and sent when the
   signal comes back (useful in the back of a supermarket). Retries are safe because every change
-  carries an id and the server ignores repeats.
+  carries an id and the database ignores repeats.
 - Adding something that's already on the list updates the existing item rather than creating a
   duplicate. This matters when two people and an agent all add "milk".
-- The list refreshes every 20 seconds while the app is open, and on pull-to-refresh.
 - **Share a recipe into the app:** share text from any app (a recipe, a message) to *Shopping*
   and it offers to add one item per line.
 - **One-tap partner setup:** *Settings → Share setup with your partner* sends a
-  `shoppinglist://setup?...` link that configures their app.
+  `shoppinglist://setup?...` link that fills in the project details. They then sign in with
+  their own email and password. The link never contains a password.
 - Long-press a suggestion to stop it being suggested. Long-press or tap ✎ on an item to edit or
   delete it.
 - Material 3, with dynamic colour on Android 12+.
 
-## Setup (about 10 minutes)
+## Setup (about 15 minutes)
 
-### 1. Create the sheet and script
+### 1. Create the Supabase project
 
-1. Create a new, empty Google Sheet (e.g. "Shopping list"). Only the owner needs access.
-   You *can* share it with your partner so they can look at it in a browser, but the app
-   doesn't need that.
-2. In the sheet, go to **Extensions → Apps Script**.
-3. Replace the contents of `Code.gs` with [`apps-script/Code.gs`](apps-script/Code.gs) and save.
-4. Choose the `setup` function in the toolbar and click **Run**. Approve the permission prompt.
-   Because it's your own unverified script, choose *Advanced → Go to … (unsafe)*.
-5. Open **Execution log** and copy the **API token** it printed. If you lose it, find it later
-   under *Project Settings → Script Properties → `API_TOKEN`*.
+1. Sign up at [supabase.com](https://supabase.com) (free plan) and create a **new project**. Pick
+   the region nearest you and save the database password somewhere safe. The app doesn't need it.
+2. Open **SQL Editor → New query**, paste all of [`supabase/schema.sql`](supabase/schema.sql)
+   and click **Run**.
+3. Open a new query, paste [`supabase/seed.sql`](supabase/seed.sql) and **Run** it. That loads the
+   starting catalog.
 
-> **Already ran `setup()` with an older version of the script?** Paste the new `Code.gs`, then
-> run **`importSeed`** once. It merges the personalised items into the existing catalog and
-> drops generic entries nobody has used. Everything the app has learned is kept.
+Both scripts are safe to run again. Re-run `schema.sql` after updating this repo to pick up
+changes; it never deletes data.
 
-### 2. Deploy it as a web app
+### 2. Add the two of you, and lock the door
 
-1. Go to **Deploy → New deployment**. Click the gear icon and choose **Web app**.
-2. Set **Execute as: Me** and **Who has access: Anyone**.
-3. Click **Deploy** and copy the **Web app URL** (it ends in `/exec`).
-4. Check it works: open `<URL>?token=<TOKEN>` in a browser. You should see JSON with `"ok":true`.
+1. Open **Authentication → Sign In / Providers** (called *Providers* or *Settings* in some
+   versions) and turn **off** *Allow new users to sign up*. Leave the **Email** provider on.
+2. Open **Authentication → Users → Add user → Create new user**. Add yourself, then your partner,
+   each with an email and password. Tick *Auto Confirm User* so no confirmation email is needed.
 
-> *Anyone* means anyone who has the URL **and** the token. The sheet itself stays private.
-> If the token leaks, run `rotateToken()` in the editor and update the phones.
+### 3. Find the project URL and publishable key
 
-When you change the script later, go to **Deploy → Manage deployments → ✎ → Version: New
-version**. The URL stays the same.
+Open **Project Settings → API Keys** (or *Settings → API*). You need:
 
-### 3. Install the app
+- the **Project URL**, like `https://abcdefghijkl.supabase.co`;
+- the **publishable key** (`sb_publishable_…`). The older *anon* key works too.
 
-Build it yourself. You need JDK 17+ and the Android SDK, or just Android Studio:
+These two identify the project. They're designed to be built into apps, and they don't give
+access to the list without a sign-in. **Never** put the *secret* / *service_role* key in the app
+or give it to an agent.
+
+### 4. Install the app
+
+Install `SharedShoppingList.apk`, or build it yourself. You need JDK 17+ and the Android SDK, or
+just Android Studio:
 
 ```bash
 cd shopping-list/android
@@ -100,41 +108,81 @@ Copy the APK to your phone and install it (you'll be asked to allow installs fro
 The release build is signed with the debug key so it installs straight away, which is fine for
 personal sideloading. If you ever publish it, set up a proper signing key first.
 
-### 4. Connect
+### 5. Sign in, and invite your partner
 
-1. Open the app and paste the **web app URL** and the **token**, then enter your name.
+1. Open the app and enter the **Project URL** and **publishable key**. Then sign in with your
+   **email** and **password**, and enter the name to show next to the items you add.
 2. Go to **⋮ → Settings → Share setup with your partner** and send them the link. When they tap
-   it, the app opens with the details filled in. (If their messaging app doesn't make the link
-   tappable, they can paste the whole link into the URL field.)
+   it, the app opens with the project details filled in, and they sign in with their own account.
+   (If their messaging app doesn't make the link tappable, they can paste the whole link into
+   the Project URL field.)
 
-### 5. Connect your AI agents
+The app keeps a sign-in token, not your password, and renews it automatically.
+
+### 6. Connect your AI agents
 
 See [`AGENTS.md`](AGENTS.md). Short version:
 
-- **Claude (or another assistant) with a Google Sheets connector:** tell it to append rows to the
-  `List` tab and leave `id` blank. There's a ready-to-paste instruction snippet at the bottom of
-  `AGENTS.md`.
-- **Any agent that can fetch URLs:** give it the URL and token. For example:
-  `GET <URL>?token=<TOKEN>&action=add&item=Limes&quantity=4&by=Claude`.
+1. Make a token for each agent in the **SQL Editor**:
+   ```sql
+   insert into private.agent_tokens (name) values ('Claude') returning token;
+   ```
+   The name is what the list shows as *added by*. To revoke one:
+   `delete from private.agent_tokens where name = 'Claude';`
+2. Give the agent the project URL, the publishable key and its token, plus `AGENTS.md`. It adds
+   things with a single POST:
+   ```bash
+   curl -s "$URL/rest/v1/rpc/agent_api" -H "apikey: $KEY" -H 'Content-Type: application/json' \
+     -d '{"token":"'"$TOKEN"'","action":"add","item":"Limes","quantity":"4"}'
+   ```
+
+**Claude's Supabase connector** can also run SQL against the tables directly, and the triggers
+tidy those inserts like any other. Note that the connector is authorised for your whole
+Supabase account, not just this project. Supabase lets you scope it to a single project, or
+keep the list in its own organisation. With an agent token it can only touch the list.
+
+### 7. Keep the free project awake
+
+Free Supabase projects pause after **7 days without activity**. Normal use keeps them awake. To
+be safe through a fortnight's holiday, ping the project once a day from an always-on machine
+(a media PC, a NAS, a Raspberry Pi):
+
+- **Linux / macOS:** [`scripts/keepalive.sh`](scripts/keepalive.sh). Add it to `crontab -e`:
+  ```
+  17 9 * * * SUPABASE_URL=https://abcdefghijkl.supabase.co SUPABASE_KEY=sb_publishable_xxx /path/to/keepalive.sh
+  ```
+- **Windows:** [`scripts/keepalive.ps1`](scripts/keepalive.ps1). It includes the one-line
+  command that registers a daily scheduled task.
+
+If the project does pause, open the Supabase dashboard and click **Restore**. Nothing is lost.
 
 ## Development
 
 ```bash
-# Backend logic, run against an in-memory fake of SpreadsheetApp (Node 18+)
-node --test shopping-list/apps-script/test/code.test.js
+# Database: runs schema.sql + seed.sql against a local PostgreSQL set up like Supabase
+# (roles, publication), then tests triggers, RPCs, RLS and the agent API (Node 18+).
+cd shopping-list/supabase/test && npm install
+PGHOST=localhost PGUSER=postgres PGPASSWORD=postgres npm test
 
-# Android: unit tests (list logic, offline outbox, API client) and a Robolectric
-# end-to-end/screenshot test that drives the real UI against a fake server
+# Android: unit tests (list logic, offline outbox, Supabase client, token refresh, Realtime)
+# and a Robolectric end-to-end/screenshot test that signs in and drives the real UI
+# against a fake Supabase.
 cd shopping-list/android && ./gradlew testDebugUnitTest
 ```
+
+To work against a local Supabase (`supabase start`), the app accepts `http://` URLs for
+`localhost`, `127.0.0.1` and `10.0.2.2` (the Android emulator's address for your computer).
 
 Layout:
 
 ```
-apps-script/Code.gs           API + sheet logic (setup, normalisation, catalog learning)
-apps-script/test/             Node tests with a fake Spreadsheet
+supabase/schema.sql   Tables, triggers (tidying, merging, catalog learning), RLS, RPCs, agent API
+supabase/seed.sql     Starting catalog (~100 household items)
+supabase/test/        Node tests against a real PostgreSQL
+scripts/              Keep-alive pings for the free plan
 android/app/src/main/java/com/sharedlist/shopping/
-  data/        Models, SheetApi (OkHttp), SettingsStore (DataStore), ShoppingRepository (outbox + cache)
+  data/        Models, SupabaseBackend (OkHttp + auth/refresh), RealtimeClient (WebSocket),
+               SettingsStore (DataStore), ShoppingRepository (outbox + cache)
   domain/      ListLogic: suggestions, quick-entry parsing, optimistic op application, grouping
   ui/          Compose screens + ViewModel
 AGENTS.md      Instructions for AI agents
@@ -142,12 +190,12 @@ AGENTS.md      Instructions for AI agents
 
 ## Limits and possible next steps
 
-- Updates arrive by polling every 20 s rather than by push. That's plenty for two people.
-  Each request takes Apps Script about 0.5–2 s, well within its free quotas for this kind of use.
 - If two people edit the *same item* at the same moment, the last write wins.
-- There's one list. Several lists (e.g. "Costco") could be added as extra tabs.
+- There's one list. Several lists (e.g. "Costco") would need a `list` column and a picker.
+- The free plan's limits (500 MB database, 2 GB egress a month) are far beyond what a shopping
+  list needs.
 - The dependencies are pinned to stable late-2024 versions (AGP 8.7, Compose BOM 2024.12,
   targetSdk 35). Android Studio's upgrade assistant can move them forward. Publishing on Google
   Play would need a newer targetSdk.
 - Possible additions: a home-screen widget, "running low" voice actions through an assistant,
-  and an MCP server wrapping the API.
+  and a small MCP server wrapping `agent_api`.

@@ -85,14 +85,16 @@ private fun AppRoot(vm: ShoppingViewModel, incoming: MutableStateFlow<Intent?>) 
 
     if (showSettings || !state.settings.isConfigured) {
         SettingsScreen(
-            current = state.settings,
+            state = state,
             prefill = setupPrefill,
-            onSave = { new ->
-                vm.saveSettings(new) {
+            onSignIn = { url, key, email, password, name ->
+                vm.signIn(url, key, email, password, name) {
                     showSettings = false
                     setupPrefill = null
                 }
             },
+            onSaveName = { name -> vm.saveName(name) { showSettings = false } },
+            onSignOut = { vm.signOut() },
             onBack = if (state.settings.isConfigured) {
                 { showSettings = false; setupPrefill = null }
             } else {

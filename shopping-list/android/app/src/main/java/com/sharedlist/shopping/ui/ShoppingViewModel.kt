@@ -7,7 +7,10 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import com.sharedlist.shopping.ShoppingApp
+import com.sharedlist.shopping.data.ApiException
 import com.sharedlist.shopping.data.CatalogEntry
+import com.sharedlist.shopping.data.RealtimeClient
+import com.sharedlist.shopping.data.SupabaseAuth
 import com.sharedlist.shopping.data.PendingOp
 import com.sharedlist.shopping.data.Settings
 import com.sharedlist.shopping.data.SettingsStore
@@ -15,7 +18,9 @@ import com.sharedlist.shopping.data.ShoppingItem
 import com.sharedlist.shopping.data.ShoppingRepository
 import com.sharedlist.shopping.domain.QuickEntry
 import com.sharedlist.shopping.domain.normalizeName
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -33,13 +38,23 @@ data class UiState(
     val syncing: Boolean = false,
     val error: String? = null,
     val message: String? = null,
+    val signingIn: Boolean = false,
+    val signInError: String? = null,
 )
 
-private data class Transient(val syncing: Boolean = false, val error: String? = null, val message: String? = null)
+private data class Transient(
+    val syncing: Boolean = false,
+    val error: String? = null,
+    val message: String? = null,
+    val signingIn: Boolean = false,
+    val signInError: String? = null,
+)
 
 class ShoppingViewModel(
     private val repo: ShoppingRepository,
     private val settingsStore: SettingsStore,
+    private val auth: SupabaseAuth,
+    private val realtime: RealtimeClient,
 ) : ViewModel() {
 
     private val transient = MutableStateFlow(Transient())
@@ -55,6 +70,8 @@ class ShoppingViewModel(
             syncing = t.syncing,
             error = t.error,
             message = t.message,
+            signingIn = t.signingIn,
+            signInError = t.signInError,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, UiState())
 
@@ -67,7 +84,7 @@ class ShoppingViewModel(
                     syncing = false,
                     error = result.error,
                     message = result.rejected.takeIf { r -> r.isNotEmpty() }?.let { r ->
-                        "Some changes were refused by the sheet: ${r.joinToString()}"
+                        "Some changes were refused: ${r.joinToString()}"
                     } ?: it.message,
                 )
             }
@@ -138,13 +155,52 @@ class ShoppingViewModel(
         toast("\"${entry.item}\" won't be suggested any more")
     }
 
-    fun saveSettings(new: Settings, onDone: () -> Unit) {
+    /** Collects live change notifications (Supabase Realtime) and refreshes on each; runs until cancelled. */
+    @OptIn(FlowPreview::class)
+    suspend fun followLiveChanges() {
+        realtime.changes().debounce(300).collect { refresh() }
+    }
+
+    fun signIn(url: String, apiKey: String, email: String, password: String, name: String, onDone: () -> Unit) {
         viewModelScope.launch {
-            val old = ui.value.settings
-            settingsStore.save(new)
-            if (old.endpointUrl.trim() != new.endpointUrl.trim()) repo.reset()
+            transient.update { it.copy(signingIn = true, signInError = null) }
+            val projectUrl = Settings.normalizeUrl(url)
+            try {
+                val session = auth.signIn(projectUrl, apiKey.trim(), email, password)
+                val old = ui.value.settings
+                settingsStore.save(
+                    Settings(
+                        supabaseUrl = projectUrl,
+                        apiKey = apiKey.trim(),
+                        email = email.trim(),
+                        userName = name.trim(),
+                        accessToken = session.accessToken,
+                        refreshToken = session.refreshToken,
+                        accessExpiresAtMillis = System.currentTimeMillis() + session.expiresIn * 1000,
+                    ),
+                )
+                // A different project means a different list: drop the cached one (and its queue).
+                if (Settings.normalizeUrl(old.supabaseUrl) != projectUrl) repo.reset()
+                transient.update { it.copy(signingIn = false) }
+                onDone()
+                refresh()
+            } catch (e: ApiException) {
+                transient.update { it.copy(signingIn = false, signInError = e.message) }
+            }
+        }
+    }
+
+    fun saveName(name: String, onDone: () -> Unit) {
+        viewModelScope.launch {
+            settingsStore.save(ui.value.settings.copy(userName = name.trim()))
             onDone()
-            refresh()
+        }
+    }
+
+    fun signOut() {
+        viewModelScope.launch {
+            settingsStore.signOut()
+            transient.update { it.copy(error = null) }
         }
     }
 
@@ -158,7 +214,7 @@ class ShoppingViewModel(
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val app = this[APPLICATION_KEY] as ShoppingApp
-                ShoppingViewModel(app.repository, app.settingsStore)
+                ShoppingViewModel(app.repository, app.settingsStore, app.auth, app.realtime)
             }
         }
     }

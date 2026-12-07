@@ -20,14 +20,13 @@ data class SyncResult(val error: String? = null, val rejected: List<String> = em
 /**
  * Single source of truth for the list on this phone.
  *
- * The screen shows: last list fetched from the sheet + queued local changes applied on top.
+ * The screen shows: last list fetched from Supabase + queued local changes applied on top.
  * Local changes go into an outbox (persisted to disk) and are sent in order by [sync]; the
  * server treats them idempotently, so retrying after a dropped connection is safe.
  */
 class ShoppingRepository(
     private val stateFile: File,
-    private val currentSettings: suspend () -> Settings,
-    private val api: SheetApi,
+    private val backend: Backend,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val stateLock = Mutex()
@@ -68,14 +67,11 @@ class ShoppingRepository(
 
     /** Sends queued changes in order, then fetches the latest list. Safe to call concurrently. */
     suspend fun sync(): SyncResult = syncLock.withLock {
-        val settings = currentSettings()
-        if (!settings.isConfigured) return SyncResult(error = "Set up the connection in Settings")
-
         val rejected = mutableListOf<String>()
         while (true) {
             val op = _state.value.outbox.firstOrNull() ?: break
             try {
-                val res = api.send(settings, op)
+                val res = backend.send(op)
                 val serverId = res.item?.id
                 mutate { s ->
                     var outbox = s.outbox.filterNot { it.opId == op.opId }
@@ -104,7 +100,7 @@ class ShoppingRepository(
         }
 
         return try {
-            val list = api.list(settings)
+            val list = backend.list()
             mutate { it.copy(serverItems = list.items, catalog = list.catalog, lastSyncMillis = clock()) }
             SyncResult(rejected = rejected)
         } catch (e: ApiException) {
