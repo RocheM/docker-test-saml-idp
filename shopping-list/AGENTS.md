@@ -70,8 +70,8 @@ should no longer be suggested.
 - **Spelling:** use the catalog's spelling for known items so they merge and group properly
   ("Tinned tomatoes", not "canned tomatoes", if that's what the catalog says).
 - **Categories:** reuse an existing category (look at the catalog) instead of making a new one.
-  Common ones: Fruit & Veg, Dairy & Eggs, Meat & Fish, Bakery, Pantry, Frozen, Drinks,
-  Snacks, Household, Toiletries.
+  Ours: Fruit & Veg, Dairy & Eggs, Meat & Fish, Chilled & Deli, Bakery, Pantry, Frozen,
+  Drinks, Snacks, Household, Toiletries, Baby & Pet.
 - **Quantity** is free text: `2`, `500g`, `1 pack`, `2 tins`. Leave it blank if you don't know.
 - **Notes** hold the reason or any constraints: `for Friday's curry`, `unscented`, `only if on offer`.
 - **Attribution:** always set `by` / `added_by` to your name so the household can see who added what.

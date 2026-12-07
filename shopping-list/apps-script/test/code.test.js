@@ -33,17 +33,25 @@ class FakeRange {
     return this;
   }
   setNumberFormat() { return this; }
+  clearContent() {
+    for (let r = 0; r < this.nRows; r++) {
+      const line = this.sheet.data[this.row - 1 + r];
+      if (line) for (let c = 0; c < this.nCols; c++) line[this.col - 1 + c] = '';
+    }
+    return this;
+  }
 }
 
 class FakeSheet {
   constructor(name) { this.name = name; this.data = []; }
   width() { return this.data.reduce((m, r) => Math.max(m, r.length), 0); }
-  getLastRow() { return this.data.length; }
+  trim() { while (this.data.length && this.data[this.data.length - 1].every(v => v === '' || v === undefined)) this.data.pop(); }
+  getLastRow() { this.trim(); return this.data.length; }
   getLastColumn() { return this.width(); }
   getMaxRows() { return Math.max(this.data.length, 1000); }
   getRange(row, col, nRows = 1, nCols = 1) { return new FakeRange(this, row, col, nRows, nCols); }
-  getDataRange() { return new FakeRange(this, 1, 1, Math.max(this.data.length, 1), Math.max(this.width(), 1)); }
-  appendRow(v) { this.data.push(v.slice()); }
+  getDataRange() { this.trim(); return new FakeRange(this, 1, 1, Math.max(this.data.length, 1), Math.max(this.width(), 1)); }
+  appendRow(v) { this.trim(); this.data.push(v.slice()); }
   deleteRow(n) { this.data.splice(n - 1, 1); }
   setFrozenRows() {}
   // Test helper: rows as objects keyed by header.
@@ -90,7 +98,7 @@ test('setup creates tabs, seeds catalog and a token', () => {
   const res = get({ action: 'list' });
   assert.equal(res.ok, true);
   assert.deepEqual(res.items, []);
-  assert.ok(res.catalog.find(c => c.item === 'Milk' && c.category === 'Dairy & Eggs'));
+  assert.ok(res.catalog.find(c => c.item === 'Low-fat milk' && c.category === 'Dairy & Eggs'));
 });
 
 test('rejects bad token and unknown actions', () => {
@@ -102,15 +110,15 @@ test('rejects bad token and unknown actions', () => {
 
 test('add prefills category and spelling from the catalog and bumps its count', () => {
   const { post, get } = load();
-  const res = post({ action: 'add', item: 'milk', quantity: '2', by: 'Matt' });
+  const res = post({ action: 'add', item: 'chicken BREAST', quantity: '2kg', by: 'Matt' });
   assert.equal(res.ok, true);
-  assert.equal(res.item.item, 'Milk');
-  assert.equal(res.item.category, 'Dairy & Eggs');
+  assert.equal(res.item.item, 'Chicken breast');
+  assert.equal(res.item.category, 'Meat & Fish');
   assert.equal(res.item.added_by, 'Matt');
   assert.equal(res.item.done, false);
-  const milk = get({}).catalog.find(c => c.item === 'Milk');
-  assert.equal(milk.times_added, 1);
-  assert.equal(milk.default_quantity, '2');
+  const chicken = get({}).catalog.find(c => c.item === 'Chicken breast');
+  assert.equal(chicken.times_added, 10); // seeded 3/month x 3 months, +1
+  assert.equal(chicken.default_quantity, '2kg');
 });
 
 test('adding something already on the list merges instead of duplicating', () => {
@@ -179,11 +187,11 @@ test('update of a missing id is not_found', () => {
 
 test('addMany over GET parses quantities', () => {
   const { get } = load();
-  const res = get({ action: 'addMany', items: '2 lemons, flour, milk x3', by: 'Claude' });
+  const res = get({ action: 'addMany', items: '2 limes, garlic, eggs x6', by: 'Claude' });
   assert.equal(res.ok, true);
   const items = get({}).items;
   assert.deepEqual(items.map(i => [i.item, i.quantity, i.added_by]), [
-    ['Lemons', '2', 'Claude'], ['Flour', '', 'Claude'], ['Milk', '3', 'Claude'],
+    ['Limes', '2', 'Claude'], ['Garlic', '', 'Claude'], ['Eggs', '6', 'Claude'],
   ]);
 });
 
@@ -198,7 +206,7 @@ test('rows typed directly into the sheet are normalised and learned', () => {
   const { sheets, get } = load();
   // An agent appends a row with only some columns filled in.
   sheets.List.appendRow(['', 'Oat milk', '2', '', 'barista', 'Claude', '', 'FALSE', '']);
-  sheets.List.appendRow(['', 'Bacon', '', '', '', '', '', 'x', '']);
+  sheets.List.appendRow(['', 'Turkey bacon', '', '', '', '', '', 'x', '']);
   const res = get({});
   assert.equal(res.items.length, 2);
   const oat = res.items.find(i => i.item === 'Oat milk');
@@ -206,7 +214,7 @@ test('rows typed directly into the sheet are normalised and learned', () => {
   assert.ok(oat.added_at);
   assert.equal(oat.done, false);
   assert.equal(oat.added_by, 'Claude');
-  const bacon = res.items.find(i => i.item === 'Bacon');
+  const bacon = res.items.find(i => i.item === 'Turkey bacon');
   assert.equal(bacon.done, true);
   assert.equal(bacon.added_by, 'sheet');
   assert.equal(bacon.category, 'Meat & Fish');
@@ -231,14 +239,52 @@ test('suggest and forget', () => {
   const { post, get } = load();
   post({ action: 'add', item: 'Mild cheddar' });
   const sug = get({ action: 'suggest', q: 'mil' }).suggestions.map(s => s.item);
-  assert.equal(sug[0], 'Mild cheddar');
-  assert.ok(sug.includes('Milk'));
-  assert.equal(post({ action: 'forget', item: 'milk' }).removed, true);
-  assert.ok(!get({}).catalog.some(c => c.item === 'Milk'));
+  assert.deepEqual(sug, ['Low-fat milk', 'High-protein milk', 'Mild cheddar']); // by popularity
+  assert.equal(post({ action: 'forget', item: 'low-fat MILK' }).removed, true);
+  assert.ok(!get({}).catalog.some(c => c.item === 'Low-fat milk'));
 });
 
 test('invalid JSON body is a bad_request', () => {
   const { ctx } = load();
   const res = JSON.parse(ctx.doPost({ parameter: {}, postData: { contents: '{nope' } }).text);
   assert.equal(res.code, 'bad_request');
+});
+
+test('seed: household staples are the most popular, Broccoli is never seeded', () => {
+  const { get } = load();
+  const cat = get({}).catalog;
+  assert.equal(cat.length, 103);
+  const top = [...cat].sort((a, b) => b.times_added - a.times_added).slice(0, 5).map(c => c.item);
+  assert.deepEqual(top, ['Eggs', 'Bananas', 'Low-fat milk', "Brennan's Be Good wholemeal", 'FIZZIQUE']);
+  assert.equal(cat.find(c => c.item === 'Garam masala').times_added, 1); // 0.1/month still >= 1
+  assert.equal(cat.find(c => c.item === "Mallon's turkey sausages").default_quantity, '1 pack');
+  assert.ok(!cat.some(c => c.item === 'Broccoli'));
+});
+
+test('importSeed merges into an existing catalog without losing learned data', () => {
+  const { ctx, sheets, post, get } = load();
+  const cat = sheets.Catalog;
+  // Simulate a catalog from the old generic seed plus some real use.
+  cat.data = [cat.data[0],
+    ['Broccoli', 'Fruit & Veg', '', 0, ''],          // generic, never used -> removed
+    ['Cereal', 'Pantry', '', 0, ''],                 // generic, never used -> removed
+    ['Halloumi', 'Dairy & Eggs', '2', 4, ''],        // learned, not in seed -> kept
+    ['eggs', 'Dairy', '6', 40, ''],                  // learned and in seed -> category from seed, count kept
+  ];
+  const result = ctx.importSeed();
+  assert.equal(result.removed, 2);
+  assert.equal(result.kept, 1);
+  assert.equal(result.updated, 1);
+  assert.equal(result.added, 102);
+  const after = get({}).catalog;
+  assert.equal(after.length, 104);
+  assert.ok(!after.some(c => c.item === 'Broccoli' || c.item === 'Cereal'));
+  assert.equal(after.find(c => c.item === 'Halloumi').times_added, 4);
+  const eggs = after.find(c => c.item === 'Eggs');
+  assert.deepEqual([eggs.category, eggs.default_quantity, eggs.times_added], ['Dairy & Eggs', '6', 40]);
+  // Idempotent.
+  ctx.importSeed();
+  assert.equal(get({}).catalog.length, 104);
+  // And the app keeps working on top of it.
+  assert.equal(post({ action: 'add', item: 'skyr' }).item.category, 'Dairy & Eggs');
 });

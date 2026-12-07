@@ -19,25 +19,129 @@ var CATALOG_SHEET = 'Catalog';
 var LIST_HEADERS = ['id', 'item', 'quantity', 'category', 'notes', 'added_by', 'added_at', 'done', 'done_at'];
 var CATALOG_HEADERS = ['item', 'category', 'default_quantity', 'times_added', 'last_added'];
 
+// Household catalog used to seed the Catalog tab: [item, category, usual quantity, times bought per month].
+// times_added starts at per_month x SEED_MONTHS (min 1), i.e. roughly SEED_MONTHS of history, so the
+// household's staples are the "usuals" from day one; real use then reshapes the ranking.
 var SEED_CATALOG = [
-  ['Milk', 'Dairy & Eggs'], ['Eggs', 'Dairy & Eggs'], ['Butter', 'Dairy & Eggs'], ['Cheese', 'Dairy & Eggs'],
-  ['Yoghurt', 'Dairy & Eggs'], ['Cream', 'Dairy & Eggs'],
-  ['Bread', 'Bakery'], ['Wraps', 'Bakery'], ['Bagels', 'Bakery'],
-  ['Bananas', 'Fruit & Veg'], ['Apples', 'Fruit & Veg'], ['Lemons', 'Fruit & Veg'], ['Avocados', 'Fruit & Veg'],
-  ['Tomatoes', 'Fruit & Veg'], ['Onions', 'Fruit & Veg'], ['Garlic', 'Fruit & Veg'], ['Potatoes', 'Fruit & Veg'],
-  ['Carrots', 'Fruit & Veg'], ['Spinach', 'Fruit & Veg'], ['Salad leaves', 'Fruit & Veg'], ['Peppers', 'Fruit & Veg'],
-  ['Broccoli', 'Fruit & Veg'], ['Mushrooms', 'Fruit & Veg'], ['Cucumber', 'Fruit & Veg'],
-  ['Chicken breasts', 'Meat & Fish'], ['Mince', 'Meat & Fish'], ['Bacon', 'Meat & Fish'], ['Salmon', 'Meat & Fish'],
-  ['Sausages', 'Meat & Fish'],
-  ['Pasta', 'Pantry'], ['Rice', 'Pantry'], ['Tinned tomatoes', 'Pantry'], ['Olive oil', 'Pantry'], ['Flour', 'Pantry'],
-  ['Sugar', 'Pantry'], ['Cereal', 'Pantry'], ['Oats', 'Pantry'], ['Peanut butter', 'Pantry'], ['Stock cubes', 'Pantry'],
-  ['Chickpeas', 'Pantry'], ['Coffee', 'Drinks'], ['Tea', 'Drinks'], ['Orange juice', 'Drinks'], ['Sparkling water', 'Drinks'],
-  ['Frozen peas', 'Frozen'], ['Ice cream', 'Frozen'], ['Frozen berries', 'Frozen'],
-  ['Crisps', 'Snacks'], ['Chocolate', 'Snacks'], ['Biscuits', 'Snacks'],
-  ['Toilet paper', 'Household'], ['Kitchen roll', 'Household'], ['Washing up liquid', 'Household'],
-  ['Laundry detergent', 'Household'], ['Bin bags', 'Household'], ['Foil', 'Household'],
-  ['Toothpaste', 'Toiletries'], ['Shampoo', 'Toiletries'], ['Soap', 'Toiletries'], ['Deodorant', 'Toiletries']
+  // Fruit & Veg
+  ['Bananas', 'Fruit & Veg', '6', 4],
+  ['Apples', 'Fruit & Veg', '', 1],
+  ['Kiwis', 'Fruit & Veg', '6', 1],
+  ['Strawberries', 'Fruit & Veg', '1 punnet', 0.5],
+  ['Onions', 'Fruit & Veg', '3', 3],
+  ['Red onions', 'Fruit & Veg', '2', 0.5],
+  ['Red peppers', 'Fruit & Veg', '3', 3],
+  ['Celery', 'Fruit & Veg', '1 head', 1],
+  ['Garlic', 'Fruit & Veg', '1 bulb', 2],
+  ['Jalapeños', 'Fruit & Veg', '2', 0.5],
+  ['Red chillies', 'Fruit & Veg', '', 0.5],
+  ['Limes', 'Fruit & Veg', '2', 0.5],
+  ['Ginger', 'Fruit & Veg', '', 0.3],
+  ['Mushrooms', 'Fruit & Veg', '250g', 1],
+  ['Spinach', 'Fruit & Veg', '1 bag', 0.5],
+  ['Carrots', 'Fruit & Veg', '', 1],
+  ['Potatoes', 'Fruit & Veg', '', 1],
+  ['Baby potatoes', 'Fruit & Veg', '1 bag', 0.5],
+  ['Green beans', 'Fruit & Veg', '', 0.5],
+  ['Cucumber', 'Fruit & Veg', '1', 1],
+  ['Salad leaves', 'Fruit & Veg', '1 bag', 0.5],
+  // Dairy & Eggs
+  ['Eggs', 'Dairy & Eggs', '12', 5],
+  ['Low-fat milk', 'Dairy & Eggs', '2L', 4],
+  ['High-protein milk', 'Dairy & Eggs', '1L', 3],
+  ['0% Greek yogurt', 'Dairy & Eggs', '1 large tub', 3],
+  ['Low-fat cottage cheese', 'Dairy & Eggs', '1 tub', 2],
+  ['Dunnes protein yogurt pouches', 'Dairy & Eggs', '4', 3],
+  ['Skyr', 'Dairy & Eggs', '', 2],
+  ['Butter', 'Dairy & Eggs', '', 0.5],
+  ['Parmesan', 'Dairy & Eggs', '', 0.3],
+  // Meat & Fish
+  ['Chicken breast', 'Meat & Fish', '1kg', 3],
+  ['Lean beef mince', 'Meat & Fish', '750g', 1.5],
+  ["Mallon's turkey sausages", 'Meat & Fish', '1 pack', 2],
+  ['Turkey bacon', 'Meat & Fish', '1 pack', 0.5],
+  ['Cooking chorizo', 'Meat & Fish', '1 pack', 0.7],
+  ['Smoked salmon', 'Meat & Fish', '1 pack', 0.5],
+  ['Salmon fillets', 'Meat & Fish', '2', 0.7],
+  ['Stewing beef', 'Meat & Fish', '', 0.3],
+  // Chilled & Deli
+  ['Salmon sushi', 'Chilled & Deli', '', 2.5],
+  ['Chicken tikka pieces', 'Chilled & Deli', '1 pack', 0.7],
+  ['Hummus', 'Chilled & Deli', '1 tub', 0.7],
+  ['Fresh soup', 'Chilled & Deli', '', 0.5],
+  ['Garlic baguette', 'Chilled & Deli', '1', 0.5],
+  // Bakery
+  ["Brennan's Be Good wholemeal", 'Bakery', '1 loaf', 4],
+  ['Sourdough loaf', 'Bakery', '1', 1],
+  ['Flour tortillas', 'Bakery', '', 0.5],
+  // Pantry
+  ["Kellogg's Bran Flakes", 'Pantry', '1 box', 3],
+  ['Heinz Beanz No Added Sugar', 'Pantry', '4 tins', 3],
+  ['Chopped tomatoes', 'Pantry', '4 tins', 2],
+  ['Basmati rice', 'Pantry', '1kg', 1],
+  ['Jasmine rice', 'Pantry', '1kg', 0.3],
+  ['Long-grain rice', 'Pantry', '1kg', 0.3],
+  ['Spaghetti', 'Pantry', '500g', 0.5],
+  ['Pasta shells', 'Pantry', '500g', 0.3],
+  ['Kidney beans', 'Pantry', '2 tins', 0.7],
+  ['Black beans', 'Pantry', '1 tin', 0.5],
+  ['Chickpeas', 'Pantry', '1 tin', 0.5],
+  ['Red lentils', 'Pantry', '500g', 0.2],
+  ['Tinned tuna', 'Pantry', '', 0.7],
+  ["Patak's curry sauce", 'Pantry', '1 jar', 0.3],
+  ['Chicken stock pots', 'Pantry', '', 1],
+  ['Beef stock pots', 'Pantry', '', 0.5],
+  ['Tomato purée', 'Pantry', '1 tube', 0.3],
+  ['Olive oil', 'Pantry', '', 0.5],
+  ['Cornflour', 'Pantry', '', 0.1],
+  ['Cajun seasoning', 'Pantry', '', 0.2],
+  ['Smoked paprika', 'Pantry', '', 0.2],
+  ['Ground cumin', 'Pantry', '', 0.2],
+  ['Ground coriander', 'Pantry', '', 0.1],
+  ['Garlic powder', 'Pantry', '', 0.1],
+  ['Dried oregano', 'Pantry', '', 0.1],
+  ['Chilli powder', 'Pantry', '', 0.1],
+  ['Garam masala', 'Pantry', '', 0.1],
+  ['Peanut butter', 'Pantry', '1 jar', 1],
+  ['Chia seeds', 'Pantry', '', 0.3],
+  ['Granola', 'Pantry', '', 0.5],
+  ['Scarlet hot sauce', 'Pantry', '', 0.2],
+  ['Sriracha', 'Pantry', '', 0.2],
+  ['Tabasco', 'Pantry', '', 0.1],
+  ['Old El Paso salsa', 'Pantry', '1 jar', 0.3],
+  ['Light mayonnaise', 'Pantry', '', 0.2],
+  ['Bulk unflavoured whey', 'Pantry', '', 0.5],
+  ['Bulk creatine', 'Pantry', '', 0.2],
+  // Frozen
+  ['Frozen mixed berries', 'Frozen', '1 bag', 1],
+  ['Frozen mango', 'Frozen', '1 bag', 0.5],
+  ['Frozen peas', 'Frozen', '1 bag', 0.5],
+  // Drinks
+  ['FIZZIQUE', 'Drinks', '6', 4],
+  ['Coke Zero', 'Drinks', '', 1],
+  ['VitHit', 'Drinks', '', 1],
+  ['Ground coffee', 'Drinks', '', 1],
+  ['Peppermint tea', 'Drinks', '1 box', 0.3],
+  ['Alcohol-free beer', 'Drinks', '', 1],
+  ['Red wine', 'Drinks', '1 bottle', 2],
+  ['Guinness', 'Drinks', '4 pack', 0.5],
+  ['Irish whiskey', 'Drinks', '1 bottle', 0.3],
+  // Snacks
+  ['Lentil chips', 'Snacks', '', 0.5],
+  ['Crackers', 'Snacks', '', 0.5],
+  // Household
+  ['Bin liners', 'Household', '1 roll', 1],
+  ['Kitchen roll', 'Household', '', 1],
+  ['Coffee filters', 'Household', '1 pack', 0.3],
+  ['Freezer bags', 'Household', '1 box', 0.3],
+  // Baby & Pet
+  ['Cat food pouches', 'Baby & Pet', '', 2],
+  ['Cat litter', 'Baby & Pet', '', 1]
 ];
+var SEED_MONTHS = 3;
+
+// Common groceries never to suggest, even if an older generic seed put them in the catalog.
+var NEVER_SUGGEST = ['Broccoli'];
 
 // ---------------------------------------------------------------------------
 // One-time setup (run from the Apps Script editor)
@@ -53,10 +157,7 @@ function setup() {
   list.getRange(1, LIST_HEADERS.indexOf('quantity') + 1, list.getMaxRows(), 1).setNumberFormat('@');
   catalog.getRange(1, CATALOG_HEADERS.indexOf('default_quantity') + 1, catalog.getMaxRows(), 1).setNumberFormat('@');
 
-  if (catalog.getLastRow() <= 1) {
-    var rows = SEED_CATALOG.map(function (r) { return [r[0], r[1], '', 0, '']; });
-    catalog.getRange(2, 1, rows.length, CATALOG_HEADERS.length).setValues(rows);
-  }
+  if (catalog.getLastRow() <= 1) applySeed_(catalog);
 
   var props = PropertiesService.getScriptProperties();
   var token = props.getProperty('API_TOKEN');
@@ -66,6 +167,79 @@ function setup() {
   }
   Logger.log('Setup complete. API token: ' + token);
   return token;
+}
+
+/**
+ * Merges SEED_CATALOG into an existing Catalog tab: run this from the editor if you ran setup()
+ * before the seed list was personalised. It never loses what the app has learned:
+ *  - seed items get the seed's spelling and category, a usual quantity if none was learned, and
+ *    times_added = max(learned, seeded);
+ *  - catalog entries nobody has ever added (times_added 0, e.g. the old generic seed) and
+ *    NEVER_SUGGEST items are removed;
+ *  - everything else the household has added is kept as is.
+ */
+function importSeed() {
+  var sheet = ensureSheet_(SpreadsheetApp.getActiveSpreadsheet(), CATALOG_SHEET, CATALOG_HEADERS);
+  var result = applySeed_(sheet);
+  Logger.log('Seed imported: ' + JSON.stringify(result));
+  return result;
+}
+
+function seedCount_(perMonth) {
+  return Math.max(1, Math.round((Number(perMonth) || 0) * SEED_MONTHS));
+}
+
+function applySeed_(sheet) {
+  var values = sheet.getDataRange().getValues();
+  var header = values[0].map(function (h) { return String(h).trim().toLowerCase(); });
+  var c = {};
+  header.forEach(function (h, i) { if (h && c[h] === undefined) c[h] = i; });
+
+  var seedByKey = {};
+  SEED_CATALOG.forEach(function (s) { seedByKey[norm_(s[0])] = s; });
+  var never = {};
+  NEVER_SUGGEST.forEach(function (n) { never[norm_(n)] = true; });
+
+  var kept = [], seen = {}, result = { added: 0, updated: 0, removed: 0, kept: 0 };
+  for (var r = 1; r < values.length; r++) {
+    var v = values[r];
+    var key = norm_(v[c.item]);
+    if (!key) continue;
+    var times = Number(v[c.times_added]) || 0;
+    var seed = seedByKey[key];
+    if (never[key] || (!seed && times === 0)) { result.removed++; continue; }
+    if (seed && !seen[key]) {
+      v[c.item] = seed[0];
+      v[c.category] = seed[1] || v[c.category];
+      if (!str_(v[c.default_quantity])) v[c.default_quantity] = seed[2];
+      v[c.times_added] = Math.max(times, seedCount_(seed[3]));
+      result.updated++;
+    } else if (seed) {
+      result.removed++; // duplicate row for the same item
+      continue;
+    } else {
+      result.kept++;
+    }
+    seen[key] = true;
+    kept.push(v);
+  }
+  SEED_CATALOG.forEach(function (s) {
+    var key = norm_(s[0]);
+    if (seen[key] || never[key]) return;
+    var v = header.map(function () { return ''; });
+    v[c.item] = s[0];
+    v[c.category] = s[1];
+    v[c.default_quantity] = s[2];
+    v[c.times_added] = seedCount_(s[3]);
+    kept.push(v);
+    seen[key] = true;
+    result.added++;
+  });
+
+  if (values.length > 1) sheet.getRange(2, 1, values.length - 1, header.length).clearContent();
+  sheet.getRange(1, c.default_quantity + 1, Math.max(sheet.getMaxRows(), kept.length + 1), 1).setNumberFormat('@');
+  if (kept.length) sheet.getRange(2, 1, kept.length, header.length).setValues(kept);
+  return result;
 }
 
 /** Generates a new API token (old one stops working). Run from the editor if the token leaks. */

@@ -27,7 +27,9 @@ lives in a **Google Sheet** you own.
   - suggest items as you type ("mil" → *Milk*, *Mild cheddar*, *Almond milk*);
   - show your **usuals** (most-bought items not already on the list) as one-tap chips;
   - fill in the category and spelling for known items, so "milk" goes under *Dairy & Eggs*.
-  The catalog starts with about 60 common groceries.
+  The catalog starts with the household's own ~100 regular items (`SEED_CATALOG` in
+  `Code.gs`), each with its usual quantity and a starting count based on how often it's
+  bought, so staples like eggs and bread are the usuals from day one.
 - **AI agents** can add items through the HTTP API or by appending rows directly in the sheet.
   The script tidies those rows up on the next sync. See [`AGENTS.md`](AGENTS.md).
 
@@ -62,6 +64,10 @@ lives in a **Google Sheet** you own.
    Because it's your own unverified script, choose *Advanced → Go to … (unsafe)*.
 5. Open **Execution log** and copy the **API token** it printed. If you lose it, find it later
    under *Project Settings → Script Properties → `API_TOKEN`*.
+
+> **Already ran `setup()` with an older version of the script?** Paste the new `Code.gs`, then
+> run **`importSeed`** once. It merges the personalised items into the existing catalog and
+> drops generic entries nobody has used. Everything the app has learned is kept.
 
 ### 2. Deploy it as a web app
 
